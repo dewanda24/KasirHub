@@ -466,6 +466,14 @@ export default function PosPage() {
         try {
           // Use the exact id & receipt_no returned by Postgres RPC!
           const rpcRes = await supabaseRepo.processSaleRpc(payload);
+          // Link any paid Midtrans QRIS gateway charges to this transaction
+          for (const p of payments) {
+            if (p.gateway_order_id) {
+              void supabaseRepo
+                .linkGatewayChargeToTransaction(p.gateway_order_id, rpcRes.id)
+                .catch(() => {});
+            }
+          }
           const totalPaid = payments.reduce((s, p) => s + p.amount, 0);
           savedTx = {
             id: rpcRes.id,
@@ -1314,8 +1322,14 @@ export default function PosPage() {
         open={paymentOpen}
         total={total}
         busy={checkoutBusy}
+        storeId={activeStore?.id ?? ""}
+        storeName={activeStore?.name ?? "KasirHub"}
+        isOnline={isOnline}
+        customerName={selectedCustomer?.name ?? null}
+        customerPhone={selectedCustomer?.wa_number ?? null}
         onClose={() => setPaymentOpen(false)}
         onConfirm={handleConfirmSale}
+        onToast={showToast}
       />
 
       <ReceiptModal

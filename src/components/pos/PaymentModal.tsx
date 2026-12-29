@@ -1,8 +1,22 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Banknote, QrCode, Landmark, Plus, Trash2, X, Check } from "lucide-react";
+import {
+  Banknote,
+  QrCode,
+  Landmark,
+  Plus,
+  Trash2,
+  X,
+  Check,
+  CheckCircle2,
+  WifiOff,
+} from "lucide-react";
 import { formatRupiah } from "@/lib/format";
+import {
+  DynamicQrisModal,
+  type DynamicQrisPaidPayload,
+} from "./DynamicQrisModal";
 import type { PaymentMethod, PaymentStatus } from "@/lib/types";
 
 export interface PaymentEntry {
@@ -11,14 +25,22 @@ export interface PaymentEntry {
   amount: number;
   status: PaymentStatus;
   reference_no: string;
+  gateway_order_id?: string;
+  verified_by_gateway?: boolean;
 }
 
 interface PaymentModalProps {
   open: boolean;
   total: number;
   busy: boolean;
+  storeId: string;
+  storeName: string;
+  isOnline: boolean;
+  customerName?: string | null;
+  customerPhone?: string | null;
   onClose: () => void;
   onConfirm: (payments: PaymentEntry[]) => Promise<void>;
+  onToast: (msg: string, kind?: "success" | "error" | "info") => void;
 }
 
 const METHODS: Array<{
@@ -35,10 +57,19 @@ export function PaymentModal({
   open,
   total,
   busy,
+  storeId,
+  storeName,
+  isOnline,
+  customerName,
+  customerPhone,
   onClose,
   onConfirm,
+  onToast,
 }: PaymentModalProps) {
   const [entries, setEntries] = useState<PaymentEntry[]>([]);
+  const [activeQrisEntryId, setActiveQrisEntryId] = useState<string | null>(
+    null
+  );
 
   useEffect(() => {
     if (open) {
@@ -51,6 +82,7 @@ export function PaymentModal({
           reference_no: "",
         },
       ]);
+      setActiveQrisEntryId(null);
     }
   }, [open, total]);
 
@@ -99,6 +131,47 @@ export function PaymentModal({
     .filter((v) => v >= total)
     .slice(0, 4);
 
+  const activeQrisEntry =
+    entries.find((e) => e.id === activeQrisEntryId) ?? null;
+
+  const handleDynamicQrisPaid = (result: DynamicQrisPaidPayload) => {
+    if (!activeQrisEntryId) return;
+    const updatedEntries = entries.map((e) =>
+      e.id === activeQrisEntryId
+        ? {
+            ...e,
+            status: "paid" as const,
+            reference_no: result.referenceNo,
+            gateway_order_id: result.orderId,
+            verified_by_gateway: true,
+          }
+        : e
+    );
+    setEntries(updatedEntries);
+    setActiveQrisEntryId(null);
+
+    // If this single verified QRIS payment covers the full bill, auto-finish checkout!
+    const nextTotalPaid = updatedEntries.reduce(
+      (s, e) => s + (Number(e.amount) || 0),
+      0
+    );
+    const nextNonCash = updatedEntries
+      .filter((e) => e.method !== "cash")
+      .reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    if (
+      updatedEntries.length === 1 &&
+      nextNonCash <= total &&
+      nextTotalPaid >= total
+    ) {
+      void onConfirm(updatedEntries);
+    } else {
+      onToast(
+        "Pembayaran QRIS terverifikasi otomatis! Selesaikan sisa metode bayar.",
+        "success"
+      );
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-[75] flex items-center justify-center bg-zinc-950/55 backdrop-blur-[2px] p-4">
       <div className="w-full max-w-lg rounded-2xl bg-white border border-zinc-200 shadow-xl overflow-hidden flex flex-col max-h-[90vh]">
@@ -134,7 +207,7 @@ export function PaymentModal({
                 <span className="text-xs font-semibold text-zinc-600">
                   Metode #{idx + 1}
                 </span>
-                {entries.length > 1 && (
+                {entries.length > 1 && !entry.verified_by_gateway && (
                   <button
                     type="button"
                     onClick={() =>
@@ -156,6 +229,7 @@ export function PaymentModal({
                     <button
                       key={m.id}
                       type="button"
+                      disabled={Boolean(entry.verified_by_gateway)}
                       onClick={() => {
                         const otherNonCash = entries
                           .filter((e) => e.id !== entry.id && e.method !== "cash")
@@ -170,7 +244,7 @@ export function PaymentModal({
                               : entry.amount,
                         });
                       }}
-                      className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-medium transition-colors ${
+                      className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-medium transition-colors disabled:opacity-60 ${
                         active
                           ? "border-zinc-900 bg-zinc-900 text-white"
                           : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
@@ -190,11 +264,12 @@ export function PaymentModal({
                 <input
                   type="number"
                   min={0}
+                  disabled={Boolean(entry.verified_by_gateway)}
                   value={entry.amount || ""}
                   onChange={(e) =>
                     updateEntry(entry.id, { amount: Number(e.target.value) || 0 })
                   }
-                  className="w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-lg font-mono font-semibold tabular-nums outline-none focus:border-zinc-900"
+                  className="w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-lg font-mono font-semibold tabular-nums outline-none focus:border-zinc-900 disabled:bg-zinc-100 disabled:text-zinc-600"
                 />
                 {idx === 0 && entry.method === "cash" && entries.length === 1 && (
                   <div className="flex flex-wrap gap-1.5 mt-2">
@@ -212,7 +287,35 @@ export function PaymentModal({
                 )}
               </div>
 
-              {entry.method !== "cash" && (
+              {entry.method === "qris" && (
+                <div>
+                  {entry.verified_by_gateway ? (
+                    <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                      <span>
+                        Lunas · Terverifikasi Otomatis ({entry.reference_no})
+                      </span>
+                    </div>
+                  ) : isOnline ? (
+                    <button
+                      type="button"
+                      disabled={entry.amount <= 0 || nonCashOverpaid || busy}
+                      onClick={() => setActiveQrisEntryId(entry.id)}
+                      className="w-full flex items-center justify-center gap-2 rounded-xl bg-teal-700 py-2.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-40 transition-colors"
+                    >
+                      <QrCode className="h-4 w-4" />
+                      Tampilkan QRIS Dinamis (Auto-Verifikasi)
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                      <WifiOff className="h-3.5 w-3.5 shrink-0" />
+                      Mode offline — gunakan QRIS statis manual di meja kasir.
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {entry.method !== "cash" && !entry.verified_by_gateway && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="block text-[11px] font-medium text-zinc-500 mb-1">
@@ -302,6 +405,20 @@ export function PaymentModal({
           </button>
         </div>
       </div>
+
+      {activeQrisEntry && (
+        <DynamicQrisModal
+          open={Boolean(activeQrisEntry)}
+          storeId={storeId}
+          storeName={storeName}
+          amount={activeQrisEntry.amount}
+          customerName={customerName}
+          customerPhone={customerPhone}
+          onClose={() => setActiveQrisEntryId(null)}
+          onPaid={handleDynamicQrisPaid}
+          onToast={onToast}
+        />
+      )}
     </div>
   );
 }

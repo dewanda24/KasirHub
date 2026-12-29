@@ -785,6 +785,15 @@ export const supabaseRepo = {
     return data as { id: string; status: "paid"; reference_no: string | null };
   },
 
+  async linkGatewayChargeToTransaction(orderId: string, transactionId: string) {
+    const supabase = requireClient();
+    await supabase
+      .from("payment_gateway_charges")
+      .update({ transaction_id: transactionId })
+      .eq("order_id", orderId)
+      .is("transaction_id", null);
+  },
+
   async getOwnerDashboardMetrics(
     storeId: string,
     days = 1
