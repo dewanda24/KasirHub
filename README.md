@@ -6,6 +6,7 @@
 ![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL_%2B_RLS-3ECF8E?style=flat&logo=supabase&logoColor=white)
 ![PWA Offline-First](https://img.shields.io/badge/PWA-Offline--First-0F766E?style=flat)
 ![Midtrans QRIS](https://img.shields.io/badge/Midtrans-QRIS_Dinamis-002855?style=flat)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
 **Aplikasi PWA Kasir (POS) offline-first & manajemen stok modular multi-tenant dan multi-cabang** — dibangun dengan Next.js App Router, TypeScript, Tailwind CSS v4, Supabase, Dexie.js + Serwist PWA, dan integrasi **QRIS MPM Dinamis (Midtrans Core API)**.
 
@@ -152,3 +153,9 @@ npm run lint       # Pemeriksaan ESLint
 npm run typecheck  # Pemeriksaan TypeScript (tsc --noEmit)
 npm test           # Menjalankan seluruh unit test Vitest
 ```
+
+---
+
+## Lisensi
+
+Proyek ini dilisensikan di bawah **MIT License** — lihat file [`LICENSE`](./LICENSE) untuk detail lengkap.
