@@ -238,6 +238,20 @@ export const dataRepo = {
     return localRepo.resolveReconciliation(txId, actorName);
   },
 
+  async verifyTransactionPayment(params: {
+    paymentId: string;
+    referenceNo?: string | null;
+    actorName: string;
+  }) {
+    if (shouldUseRemote()) {
+      return supabaseRepo.verifyTransactionPayment({
+        paymentId: params.paymentId,
+        referenceNo: params.referenceNo,
+      });
+    }
+    return localRepo.verifyTransactionPayment(params);
+  },
+
   async voidTransactionWithPin(params: {
     txId: string;
     orgId: string;

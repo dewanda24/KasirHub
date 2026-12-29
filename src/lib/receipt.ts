@@ -76,9 +76,12 @@ export async function generateReceiptPngDataUrl(
   const pad = 28;
   const lineH = 22;
 
-  // Estimate height dynamically
+  // Estimate height dynamically (including optional reference/verification lines)
   const itemLines = tx.items.length * 3;
-  const payLines = tx.payments.length + 2;
+  const extraPayLines = tx.payments.filter(
+    (p) => p.status === "pending_verification"
+  ).length;
+  const payLines = tx.payments.length + extraPayLines + 2;
   const height = Math.max(460, 260 + itemLines * lineH + payLines * lineH + 90);
 
   const canvas = document.createElement("canvas");
@@ -188,8 +191,18 @@ export async function generateReceiptPngDataUrl(
   row("TOTAL", formatRupiah(tx.total), true);
   y += 4;
   for (const p of tx.payments) {
-    const label = PAYMENT_LABELS[p.method] ?? p.method;
-    row(label, formatRupiah(p.amount));
+    const baseLabel = PAYMENT_LABELS[p.method] ?? p.method;
+    const refPart = p.reference_no
+      ? ` (${p.reference_no.slice(0, 18)})`
+      : "";
+    row(`${baseLabel}${refPart}`, formatRupiah(p.amount));
+    if (p.status === "pending_verification") {
+      ctx.font = "bold 11px ui-monospace, Menlo, monospace";
+      ctx.fillStyle = "#b45309";
+      ctx.textAlign = "left";
+      ctx.fillText("  [Menunggu Verifikasi]", pad, y);
+      y += 18;
+    }
   }
   if (tx.change_amount > 0) {
     row("Kembali", formatRupiah(tx.change_amount));

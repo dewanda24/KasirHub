@@ -874,7 +874,18 @@ export const localRepo = {
             (payload.tax_amount ?? 0) +
             (payload.rounding_amount ?? 0)
         );
+        const nonCashPaid = payload.payments
+          .filter((p) => p.method !== "cash")
+          .reduce((s, p) => s + p.amount, 0);
+        if (nonCashPaid > total) {
+          throw new Error(
+            "Total pembayaran non-tunai (QRIS/Transfer) tidak boleh melebihi total tagihan."
+          );
+        }
         const totalPaid = payload.payments.reduce((s, p) => s + p.amount, 0);
+        if (totalPaid < total) {
+          throw new Error("Total bayar kurang dari total tagihan.");
+        }
         const changeAmount = Math.max(0, totalPaid - total);
 
         const payments: TransactionPayment[] = payload.payments.map((p) => ({
@@ -1060,6 +1071,68 @@ export const localRepo = {
       pin_verified: false,
       actor_name: actorName,
       created_at: new Date().toISOString(),
+    });
+  },
+
+  async verifyTransactionPayment(params: {
+    paymentId: string;
+    referenceNo?: string | null;
+    actorName: string;
+  }): Promise<{ id: string; status: "paid"; reference_no: string | null }> {
+    await ensureLocalSeeded();
+    const db = getLocalDB();
+
+    return db.transaction("rw", [db.transactions, db.audit_logs], async () => {
+      const allTxs = await db.transactions.toArray();
+      const targetTx = allTxs.find((tx) =>
+        tx.payments.some((p) => p.id === params.paymentId)
+      );
+      if (!targetTx) {
+        throw new Error("Data pembayaran tidak ditemukan.");
+      }
+      if (targetTx.status === "voided") {
+        throw new Error(
+          "Transaksi sudah dibatalkan (void) dan tidak dapat diverifikasi."
+        );
+      }
+
+      const targetPay = targetTx.payments.find(
+        (p) => p.id === params.paymentId
+      )!;
+      const nextRef =
+        params.referenceNo?.trim() || targetPay.reference_no || null;
+
+      if (targetPay.status === "paid") {
+        return { id: targetPay.id, status: "paid" as const, reference_no: nextRef };
+      }
+
+      const updatedPayments = targetTx.payments.map((p) =>
+        p.id === params.paymentId
+          ? { ...p, status: "paid" as const, reference_no: nextRef }
+          : p
+      );
+
+      await db.transactions.update(targetTx.id, { payments: updatedPayments });
+      await db.audit_logs.put({
+        id: generateId(),
+        organization_id: targetTx.organization_id,
+        store_id: targetTx.store_id,
+        action: "verify_payment",
+        entity_type: "transaction_payment",
+        entity_id: targetPay.id,
+        summary: `Verifikasi pembayaran ${targetPay.method.toUpperCase()} Rp ${targetPay.amount.toLocaleString("id-ID")} pada nota ${targetTx.receipt_no}`,
+        metadata: {
+          receipt_no: targetTx.receipt_no,
+          method: targetPay.method,
+          amount: targetPay.amount,
+          reference_no: nextRef,
+        },
+        pin_verified: false,
+        actor_name: params.actorName,
+        created_at: new Date().toISOString(),
+      });
+
+      return { id: targetPay.id, status: "paid" as const, reference_no: nextRef };
     });
   },
 

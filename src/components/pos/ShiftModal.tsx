@@ -13,6 +13,9 @@ interface ShiftModalProps {
   cashierName: string;
   timezone: string;
   activeShift: Shift | null;
+  requireOpenShift?: boolean;
+  canToggleRequireShift?: boolean;
+  onToggleRequireShift?: (next: boolean) => void;
   onClose: () => void;
   onChanged: () => Promise<void>;
   onToast: (msg: string, kind?: "success" | "error" | "info") => void;
@@ -25,6 +28,9 @@ export function ShiftModal({
   cashierName,
   timezone,
   activeShift,
+  requireOpenShift = true,
+  canToggleRequireShift = false,
+  onToggleRequireShift,
   onClose,
   onChanged,
   onToast,
@@ -201,6 +207,17 @@ export function ShiftModal({
             >
               {busy ? "Membuka..." : "Buka Shift Sekarang"}
             </button>
+            {canToggleRequireShift && onToggleRequireShift && (
+              <label className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs text-zinc-700 cursor-pointer">
+                <span>Wajib buka shift sebelum transaksi di perangkat ini</span>
+                <input
+                  type="checkbox"
+                  checked={requireOpenShift}
+                  onChange={(e) => onToggleRequireShift(e.target.checked)}
+                  className="h-4 w-4 accent-teal-700"
+                />
+              </label>
+            )}
           </form>
         ) : (
           <div className="p-5 space-y-4">

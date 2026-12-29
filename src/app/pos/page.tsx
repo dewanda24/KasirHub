@@ -99,6 +99,8 @@ function isLikelyNetworkError(err: unknown): boolean {
   );
 }
 
+const REQUIRE_SHIFT_STORAGE_KEY = "kasirhub_require_shift_v1";
+
 export default function PosPage() {
   const {
     ready,
@@ -148,6 +150,31 @@ export default function PosPage() {
   const [pinForDiscountOpen, setPinForDiscountOpen] = useState(false);
   const [verifiedDiscountPin, setVerifiedDiscountPin] = useState<string | null>(null);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [requireOpenShift, setRequireOpenShift] = useState(true);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const saved = window.localStorage.getItem(REQUIRE_SHIFT_STORAGE_KEY);
+    if (saved === "false") {
+      setRequireOpenShift(false);
+    }
+  }, []);
+
+  const handleToggleRequireShift = useCallback(
+    (next: boolean) => {
+      setRequireOpenShift(next);
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(REQUIRE_SHIFT_STORAGE_KEY, String(next));
+      }
+      showToast(
+        next
+          ? "Wajib buka shift sebelum checkout diaktifkan."
+          : "Mode transaksi tanpa buka shift diaktifkan.",
+        "info"
+      );
+    },
+    [showToast]
+  );
 
   const loadData = useCallback(async () => {
     if (!activeStore) return;
@@ -271,12 +298,20 @@ export default function PosPage() {
 
   const handleProceedPayment = useCallback(() => {
     if (cart.length === 0) return;
+    if (requireOpenShift && !activeShift) {
+      showToast(
+        "Buka shift laci kas terlebih dahulu sebelum menerima pembayaran.",
+        "info"
+      );
+      setShiftOpen(true);
+      return;
+    }
     if (needsDiscountPin) {
       setPinForDiscountOpen(true);
       return;
     }
     setPaymentOpen(true);
-  }, [cart.length, needsDiscountPin]);
+  }, [cart.length, requireOpenShift, activeShift, showToast, needsDiscountPin]);
 
   // Keyboard shortcuts: F2 focus search, F8 pay, Esc close modals
   useEffect(() => {
@@ -609,7 +644,16 @@ export default function PosPage() {
         >
           <AlertCircle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
           <span className="flex-1">
-            Shift belum dibuka — <strong>klik untuk catat modal awal</strong>
+            {requireOpenShift ? (
+              <>
+                Shift belum dibuka —{" "}
+                <strong>wajib buka shift sebelum transaksi</strong>
+              </>
+            ) : (
+              <>
+                Shift belum dibuka — <strong>klik untuk catat modal awal</strong>
+              </>
+            )}
           </span>
         </button>
       )}
@@ -1236,6 +1280,9 @@ export default function PosPage() {
           cashierName={session.name}
           timezone={activeStore.timezone}
           activeShift={activeShift}
+          requireOpenShift={requireOpenShift}
+          canToggleRequireShift={session.role === "owner"}
+          onToggleRequireShift={handleToggleRequireShift}
           onClose={() => setShiftOpen(false)}
           onChanged={refreshShift}
           onToast={showToast}

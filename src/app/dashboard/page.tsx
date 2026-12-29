@@ -69,6 +69,8 @@ export default function DashboardPage() {
   const [stockInTarget, setStockInTarget] = useState<CatalogVariantItem | null>(
     null
   );
+  const [verifyingPayId, setVerifyingPayId] = useState<string | null>(null);
+  const [verifyRefs, setVerifyRefs] = useState<Record<string, string>>({});
 
   const tz = metrics?.timezone ?? activeStore?.timezone ?? "Asia/Jakarta";
 
@@ -118,6 +120,32 @@ export default function DashboardPage() {
       void loadDashboard();
     }
   }, [ready, activeStore, session.role, loadDashboard]);
+
+  // Pending non-cash payments waiting for owner verification
+  const pendingPayments = useMemo(() => {
+    const list: Array<{
+      tx: Transaction;
+      paymentId: string;
+      method: string;
+      amount: number;
+      referenceNo: string;
+    }> = [];
+    for (const tx of transactions) {
+      if (tx.status !== "completed") continue;
+      for (const p of tx.payments) {
+        if (p.status === "pending_verification") {
+          list.push({
+            tx,
+            paymentId: p.id,
+            method: p.method,
+            amount: p.amount,
+            referenceNo: p.reference_no ?? "",
+          });
+        }
+      }
+    }
+    return list;
+  }, [transactions]);
 
   // Payment method breakdown for selected period
   const paymentBreakdown = useMemo(() => {
@@ -236,6 +264,34 @@ export default function DashboardPage() {
     showToast("Konflik rekonsiliasi ditandai selesai.", "success");
   };
 
+  const handleVerifyPayment = async (
+    paymentId: string,
+    defaultRef: string
+  ) => {
+    setVerifyingPayId(paymentId);
+    try {
+      const refValue =
+        verifyRefs[paymentId] !== undefined ? verifyRefs[paymentId] : defaultRef;
+      await dataRepo.verifyTransactionPayment({
+        paymentId,
+        referenceNo: refValue,
+        actorName: session.name,
+      });
+      await loadDashboard();
+      showToast("Pembayaran ditandai lunas & tercatat di audit log.", "success");
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : err && typeof err === "object" && "message" in err
+          ? String((err as { message?: unknown }).message ?? "")
+          : "";
+      showToast(msg || "Gagal memverifikasi pembayaran.", "error");
+    } finally {
+      setVerifyingPayId(null);
+    }
+  };
+
   const handleVoid = async (pin: string) => {
     if (!voidTarget || !activeStore) return;
     try {
@@ -352,6 +408,78 @@ export default function DashboardPage() {
                   </button>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+
+        {/* Pending Non-Cash Payment Verification Alert */}
+        {pendingPayments.length > 0 && (
+          <div className="rounded-2xl border border-sky-300 bg-sky-50/80 p-4 space-y-3">
+            <div className="flex items-center gap-2 text-sky-950 font-semibold text-sm">
+              <QrCode className="h-4 w-4 text-sky-700" />
+              Pembayaran Menunggu Verifikasi ({pendingPayments.length})
+            </div>
+            <div className="space-y-2">
+              {pendingPayments.map((item) => {
+                const draftRef =
+                  verifyRefs[item.paymentId] !== undefined
+                    ? verifyRefs[item.paymentId]
+                    : item.referenceNo;
+                const busy = verifyingPayId === item.paymentId;
+                return (
+                  <div
+                    key={item.paymentId}
+                    className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl bg-white border border-sky-200 px-4 py-2.5 text-xs"
+                  >
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-semibold text-zinc-900">
+                          {item.tx.receipt_no}
+                        </span>
+                        <span className="rounded-full bg-sky-100 text-sky-900 px-2 py-0.5 text-[10px] font-semibold uppercase">
+                          {item.method === "qris" ? "QRIS" : "Transfer"}
+                        </span>
+                        <span className="font-mono font-semibold text-zinc-900 tabular-nums">
+                          {formatRupiah(item.amount)}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-zinc-500">
+                        {formatDateTime(item.tx.occurred_at, tz)} · Kasir{" "}
+                        {item.tx.cashier_name}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 w-full sm:w-auto">
+                      <input
+                        type="text"
+                        value={draftRef}
+                        onChange={(e) =>
+                          setVerifyRefs((prev) => ({
+                            ...prev,
+                            [item.paymentId]: e.target.value,
+                          }))
+                        }
+                        placeholder="No. referensi mutasi (opsional)"
+                        className="flex-1 sm:w-44 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-[11px] font-mono outline-none focus:border-zinc-900"
+                      />
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void handleVerifyPayment(
+                            item.paymentId,
+                            item.referenceNo
+                          )
+                        }
+                        className="shrink-0 rounded-lg bg-teal-700 text-white px-3 py-1.5 text-[11px] font-medium hover:bg-teal-800 disabled:opacity-50 flex items-center gap-1"
+                      >
+                        <CheckCircle2 className="h-3 w-3" />
+                        {busy ? "Menyimpan..." : "Tandai Lunas"}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}

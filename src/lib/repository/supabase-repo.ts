@@ -772,6 +772,19 @@ export const supabaseRepo = {
     return data;
   },
 
+  async verifyTransactionPayment(params: {
+    paymentId: string;
+    referenceNo?: string | null;
+  }) {
+    const supabase = requireClient();
+    const { data, error } = await supabase.rpc("verify_transaction_payment", {
+      p_payment_id: params.paymentId,
+      p_reference_no: params.referenceNo?.trim() || null,
+    });
+    if (error) throw error;
+    return data as { id: string; status: "paid"; reference_no: string | null };
+  },
+
   async getOwnerDashboardMetrics(
     storeId: string,
     days = 1

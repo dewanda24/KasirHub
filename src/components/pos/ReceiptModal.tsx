@@ -180,12 +180,19 @@ export function ReceiptModal({
                 <span>{formatRupiah(transaction.total)}</span>
               </div>
               {transaction.payments.map((p) => (
-                <div key={p.id} className="flex justify-between text-[10px]">
-                  <span>
-                    {PAY_LABEL[p.method] ?? p.method}
-                    {p.reference_no ? ` (${p.reference_no})` : ""}
-                  </span>
-                  <span>{formatRupiah(p.amount)}</span>
+                <div key={p.id} className="space-y-0.5">
+                  <div className="flex justify-between text-[10px]">
+                    <span>
+                      {PAY_LABEL[p.method] ?? p.method}
+                      {p.reference_no ? ` (${p.reference_no})` : ""}
+                    </span>
+                    <span>{formatRupiah(p.amount)}</span>
+                  </div>
+                  {p.status === "pending_verification" && (
+                    <div className="text-[9px] font-semibold text-amber-800">
+                      [Menunggu Verifikasi]
+                    </div>
+                  )}
                 </div>
               ))}
               {transaction.change_amount > 0 && (

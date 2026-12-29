@@ -57,12 +57,18 @@ export function PaymentModal({
   if (!open) return null;
 
   const totalPaid = entries.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const nonCashTotal = entries
+    .filter((e) => e.method !== "cash")
+    .reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const nonCashOverpaid = nonCashTotal > total;
   const remaining = Math.max(0, total - totalPaid);
   const change = Math.max(0, totalPaid - total);
   const canSubmit =
     total === 0
-      ? true
-      : totalPaid >= total && entries.every((e) => e.amount > 0);
+      ? nonCashTotal === 0
+      : !nonCashOverpaid &&
+        totalPaid >= total &&
+        entries.every((e) => e.amount > 0);
 
   const updateEntry = (id: string, patch: Partial<PaymentEntry>) => {
     setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch } : e)));
@@ -150,12 +156,20 @@ export function PaymentModal({
                     <button
                       key={m.id}
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        const otherNonCash = entries
+                          .filter((e) => e.id !== entry.id && e.method !== "cash")
+                          .reduce((s, e) => s + (Number(e.amount) || 0), 0);
+                        const maxNonCash = Math.max(0, total - otherNonCash);
                         updateEntry(entry.id, {
                           method: m.id,
                           status: m.id === "cash" ? "paid" : entry.status,
-                        })
-                      }
+                          amount:
+                            m.id !== "cash" && entry.amount > maxNonCash
+                              ? maxNonCash
+                              : entry.amount,
+                        });
+                      }}
                       className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-medium transition-colors ${
                         active
                           ? "border-zinc-900 bg-zinc-900 text-white"
@@ -255,7 +269,13 @@ export function PaymentModal({
               {formatRupiah(totalPaid)}
             </span>
           </div>
-          {remaining > 0 ? (
+          {nonCashOverpaid ? (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+              Total pembayaran non-tunai (QRIS/Transfer:{" "}
+              <span className="font-mono">{formatRupiah(nonCashTotal)}</span>)
+              tidak boleh melebihi total tagihan.
+            </div>
+          ) : remaining > 0 ? (
             <div className="flex justify-between text-sm text-rose-700 font-medium">
               <span>Kurang Bayar</span>
               <span className="font-mono tabular-nums">

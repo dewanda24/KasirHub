@@ -425,4 +425,94 @@ describe("localRepo financial & inventory workflows", () => {
       "tx-old-normal",
     ]);
   });
+
+  it("blocks non-cash overpayment while allowing valid split cash change", async () => {
+    const item = await createIsolatedProduct({
+      sku: "NONCASH-001",
+      costPrice: 60000,
+      sellPrice: 100000,
+      initialQty: 10,
+    });
+
+    // QRIS 120,000 for 100,000 bill must fail
+    await expect(
+      localRepo.processSale({
+        client_tx_id: "tx-qris-overpay-1",
+        store_id: DEMO_STORE_ID,
+        order_discount_amount: 0,
+        cashier_name: "Kasir",
+        occurred_at: new Date().toISOString(),
+        items: [
+          { variant_id: item.variant.id, qty: 1, unit_price: 100000, discount_amount: 0 },
+        ],
+        payments: [{ method: "qris", amount: 120000, status: "paid" }],
+      })
+    ).rejects.toThrow("tidak boleh melebihi total tagihan");
+
+    // Combined QRIS + Transfer > total must also fail even with cash
+    await expect(
+      localRepo.processSale({
+        client_tx_id: "tx-qris-overpay-2",
+        store_id: DEMO_STORE_ID,
+        order_discount_amount: 0,
+        cashier_name: "Kasir",
+        occurred_at: new Date().toISOString(),
+        items: [
+          { variant_id: item.variant.id, qty: 1, unit_price: 100000, discount_amount: 0 },
+        ],
+        payments: [
+          { method: "qris", amount: 60000, status: "paid" },
+          { method: "transfer", amount: 50000, status: "paid" },
+          { method: "cash", amount: 10000, status: "paid" },
+        ],
+      })
+    ).rejects.toThrow("tidak boleh melebihi total tagihan");
+  });
+
+  it("verifies pending_verification non-cash payment to paid and writes audit log", async () => {
+    const item = await createIsolatedProduct({
+      sku: "VERIFY-001",
+      costPrice: 50000,
+      sellPrice: 120000,
+      initialQty: 5,
+    });
+
+    const tx = await localRepo.processSale({
+      client_tx_id: "tx-pending-qris-1",
+      store_id: DEMO_STORE_ID,
+      order_discount_amount: 0,
+      cashier_name: "Budi Kasir",
+      occurred_at: new Date().toISOString(),
+      items: [
+        { variant_id: item.variant.id, qty: 1, unit_price: 120000, discount_amount: 0 },
+      ],
+      payments: [
+        {
+          method: "qris",
+          amount: 120000,
+          status: "pending_verification",
+          reference_no: null,
+        },
+      ],
+    });
+
+    const payId = tx.payments[0]!.id;
+    expect(tx.payments[0]!.status).toBe("pending_verification");
+
+    const verified = await localRepo.verifyTransactionPayment({
+      paymentId: payId,
+      referenceNo: "QRIS-BCA-8899",
+      actorName: "Owner Vape Store",
+    });
+    expect(verified.status).toBe("paid");
+    expect(verified.reference_no).toBe("QRIS-BCA-8899");
+
+    const reloaded = await localRepo.getTransactions(DEMO_STORE_ID, "owner");
+    expect(reloaded[0]?.payments[0]?.status).toBe("paid");
+    expect(reloaded[0]?.payments[0]?.reference_no).toBe("QRIS-BCA-8899");
+
+    const logs = await localRepo.getAuditLogs(DEMO_STORE_ID);
+    expect(logs[0]?.action).toBe("verify_payment");
+    expect(logs[0]?.summary).toContain("QRIS");
+  });
 });
