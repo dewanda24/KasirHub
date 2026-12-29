@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Plus, Trash2, Upload, X, Package } from "lucide-react";
+import { Plus, Trash2, Upload, X, Package, Camera } from "lucide-react";
+import { BarcodeScannerModal } from "@/components/pos/BarcodeScannerModal";
+import { playScanBeep } from "@/lib/audio";
 import { compressImageToWebP, formatBytes } from "@/lib/image";
 import { dataRepo } from "@/lib/repository";
 import type {
@@ -75,6 +77,7 @@ export function ProductFormModal({
   const [isActive, setIsActive] = useState(true);
   const [variants, setVariants] = useState<VariantDraft[]>([emptyVariant(0)]);
   const [saving, setSaving] = useState(false);
+  const [scanVariantIdx, setScanVariantIdx] = useState<number | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -476,14 +479,26 @@ export function ProductFormModal({
                     <label className="block text-[10px] font-medium text-zinc-500 mb-0.5">
                       Barcode
                     </label>
-                    <input
-                      type="text"
-                      value={v.barcode}
-                      onChange={(e) =>
-                        updateVariant(idx, { barcode: e.target.value })
-                      }
-                      className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-mono outline-none focus:border-zinc-900"
-                    />
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={v.barcode}
+                        onChange={(e) =>
+                          updateVariant(idx, { barcode: e.target.value })
+                        }
+                        placeholder="Scan / ketik"
+                        className="flex-1 min-w-0 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-mono outline-none focus:border-zinc-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setScanVariantIdx(idx)}
+                        title="Scan barcode dengan kamera"
+                        aria-label={`Scan barcode varian ${idx + 1}`}
+                        className="shrink-0 rounded-lg border border-zinc-200 bg-white px-2 py-1.5 text-zinc-700 hover:bg-zinc-100 hover:border-zinc-400 transition-colors"
+                      >
+                        <Camera className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -593,6 +608,25 @@ export function ProductFormModal({
           </button>
         </div>
       </form>
+
+      <BarcodeScannerModal
+        open={scanVariantIdx !== null}
+        title={
+          scanVariantIdx !== null
+            ? `Scan Barcode Varian #${scanVariantIdx + 1}`
+            : "Scan Barcode Varian"
+        }
+        showDemoHint={false}
+        onClose={() => setScanVariantIdx(null)}
+        onDetected={(code) => {
+          if (scanVariantIdx !== null) {
+            updateVariant(scanVariantIdx, { barcode: code });
+            playScanBeep("success");
+            onToast(`Barcode varian #${scanVariantIdx + 1} terisi: ${code}`, "info");
+          }
+          setScanVariantIdx(null);
+        }}
+      />
     </div>
   );
 }

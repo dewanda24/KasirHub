@@ -13,13 +13,17 @@ import {
   Lock,
   X,
   Boxes,
+  Camera,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { BarcodeScannerModal } from "@/components/pos/BarcodeScannerModal";
 import { ProductFormModal } from "@/components/stok/ProductFormModal";
 import { StockInModal } from "@/components/stok/StockInModal";
 import { StockAdjustmentModal } from "@/components/stok/StockAdjustmentModal";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useAppContext } from "@/hooks/useAppContext";
+import { useBarcodeWedge } from "@/hooks/useBarcodeWedge";
+import { playScanBeep } from "@/lib/audio";
 import { exportToCsv, formatDateTime, formatQty, formatRupiah } from "@/lib/format";
 import { dataRepo } from "@/lib/repository";
 import {
@@ -56,6 +60,30 @@ export default function StokPage() {
   const [stockInTarget, setStockInTarget] = useState<CatalogVariantItem | null>(null);
   const [adjustTarget, setAdjustTarget] = useState<CatalogVariantItem | null>(null);
   const [historyFilterVariant, setHistoryFilterVariant] = useState<string | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
+
+  const handleBarcodeSearch = useCallback(
+    (code: string) => {
+      const trimmed = code.trim();
+      if (!trimmed) return;
+      setTab("inventory");
+      setStatusFilter("all");
+      setSearch(trimmed);
+      playScanBeep("success");
+      showToast(`Mencari barcode: ${trimmed}`, "info");
+    },
+    [showToast]
+  );
+
+  useBarcodeWedge(
+    handleBarcodeSearch,
+    ready &&
+      session.role === "owner" &&
+      !formOpen &&
+      !stockInTarget &&
+      !adjustTarget &&
+      !scannerOpen
+  );
 
   const loadData = useCallback(async () => {
     if (!activeStore || session.role !== "owner") return;
@@ -274,6 +302,15 @@ export default function StokPage() {
                   className="w-full rounded-xl border border-zinc-200 bg-white pl-9 pr-3 py-2 text-xs outline-none focus:border-zinc-900"
                 />
               </div>
+              <button
+                type="button"
+                onClick={() => setScannerOpen(true)}
+                title="Scan barcode dengan kamera"
+                className="flex items-center gap-1.5 rounded-xl bg-zinc-900 px-3 py-2 text-xs font-medium text-white hover:bg-zinc-800 shrink-0"
+              >
+                <Camera className="h-3.5 w-3.5" />
+                <span>Scan</span>
+              </button>
               <select
                 value={statusFilter}
                 onChange={(e) =>
@@ -672,6 +709,13 @@ export default function StokPage() {
             onClose={() => setAdjustTarget(null)}
             onSaved={loadData}
             onToast={showToast}
+          />
+          <BarcodeScannerModal
+            open={scannerOpen}
+            title="Scan Barcode Cari Stok"
+            showDemoHint={false}
+            onClose={() => setScannerOpen(false)}
+            onDetected={handleBarcodeSearch}
           />
         </>
       )}

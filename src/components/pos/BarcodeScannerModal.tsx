@@ -7,12 +7,16 @@ interface BarcodeScannerModalProps {
   open: boolean;
   onClose: () => void;
   onDetected: (code: string) => void;
+  title?: string;
+  showDemoHint?: boolean;
 }
 
 export function BarcodeScannerModal({
   open,
   onClose,
   onDetected,
+  title = "Scan Barcode Produk",
+  showDemoHint = true,
 }: BarcodeScannerModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [error, setError] = useState("");
@@ -63,12 +67,12 @@ export function BarcodeScannerModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[75] flex items-center justify-center bg-zinc-950/60 backdrop-blur-[2px] p-4">
+    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-zinc-950/60 backdrop-blur-[2px] p-4">
       <div className="w-full max-w-md rounded-2xl bg-white border border-zinc-200 shadow-xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-zinc-100">
           <div className="flex items-center gap-2 font-semibold text-sm text-zinc-900">
             <Camera className="h-4 w-4 text-teal-700" />
-            Scan Barcode Produk
+            {title}
           </div>
           <button
             type="button"
@@ -130,16 +134,18 @@ export function BarcodeScannerModal({
                 Cari
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                onDetected("8991002003001");
-                onClose();
-              }}
-              className="text-[11px] text-teal-700 hover:underline font-medium"
-            >
-              Simulasi scan barcode kembar (8991002003001 — Cukai 2025 vs 2026)
-            </button>
+            {showDemoHint && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDetected("8991002003001");
+                  onClose();
+                }}
+                className="text-[11px] text-teal-700 hover:underline font-medium"
+              >
+                Simulasi scan barcode kembar (8991002003001 — Cukai 2025 vs 2026)
+              </button>
+            )}
           </form>
         </div>
       </div>
