@@ -18,6 +18,19 @@
 
 ---
 
+## Tampilan Aplikasi
+
+### Layar Kasir / POS (`/pos`)
+![Layar Kasir POS KasirHub](./docs/screenshots/pos.png)
+
+### Dashboard Owner (`/dashboard`)
+![Dashboard Owner KasirHub](./docs/screenshots/dashboard.png)
+
+### Katalog Publik 21+ (`/katalog`)
+![Katalog Publik KasirHub](./docs/screenshots/katalog.png)
+
+---
+
 ## Fitur Utama
 
 ### 1. Kasir / POS Offline-First (`/pos`)
