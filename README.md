@@ -1,5 +1,6 @@
 # KasirHub
 
+[![Live App](https://img.shields.io/badge/Live_App-kasirhub--seven.vercel.app-0F766E?style=flat&logo=vercel&logoColor=white)](https://kasirhub-seven.vercel.app)
 ![Next.js 15](https://img.shields.io/badge/Next.js-15-000000?style=flat&logo=nextdotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat&logo=typescript&logoColor=white)
 ![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?style=flat&logo=tailwindcss&logoColor=white)
@@ -9,6 +10,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
 **Aplikasi PWA Kasir (POS) offline-first & manajemen stok modular multi-tenant dan multi-cabang** — dibangun dengan Next.js App Router, TypeScript, Tailwind CSS v4, Supabase, Dexie.js + Serwist PWA, dan integrasi **QRIS MPM Dinamis (Midtrans Core API)**.
+
+* **Live App (POS & Owner):** https://kasirhub-seven.vercel.app
+* **Katalog Publik (21+):** https://kasirhub-seven.vercel.app/katalog
 
 > Studi kasus awal bawaan: **Vape Store Pusat** (dukungan pita cukai beda tahun pada barcode kembar, verifikasi usia 21+, serta katalog publik `noindex` dengan alur keep via WhatsApp). Detail desain lengkap tersedia di [`BLUEPRINT.md`](./BLUEPRINT.md).
 
