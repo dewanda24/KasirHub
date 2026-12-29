@@ -235,6 +235,17 @@ export interface Transaction {
   payments: TransactionPayment[];
 }
 
+export interface TransactionQueryOptions {
+  /** Inclusive ISO timestamp lower bound on occurred_at */
+  fromIso?: string;
+  /** Inclusive ISO timestamp upper bound on occurred_at */
+  toIso?: string;
+  /** Maximum rows to return */
+  limit?: number;
+  /** Include transactions needing reconciliation even if outside date range */
+  includeUnreconciled?: boolean;
+}
+
 export interface AuditLog {
   id: string;
   organization_id: string;

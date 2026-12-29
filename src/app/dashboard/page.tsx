@@ -76,10 +76,16 @@ export default function DashboardPage() {
     if (!activeStore || session.role !== "owner") return;
     setLoading(true);
     try {
+      const storeTz = activeStore.timezone || "Asia/Jakarta";
+      const fetchDays = Math.max(days, 7);
+      const fromIso = getStoreDayStartUtc(storeTz, fetchDays - 1).toISOString();
       const [m, catalog, txs, logs, shift] = await Promise.all([
         dataRepo.getOwnerDashboardMetrics(activeStore.id, days),
         dataRepo.getCatalogVariants(activeStore.id, "owner", false),
-        dataRepo.getTransactions(activeStore.id, "owner"),
+        dataRepo.getTransactions(activeStore.id, "owner", {
+          fromIso,
+          includeUnreconciled: true,
+        }),
         dataRepo.getAuditLogs(activeStore.id),
         dataRepo.getActiveShift(activeStore.id),
       ]);

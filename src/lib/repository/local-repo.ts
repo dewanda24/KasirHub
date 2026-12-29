@@ -29,6 +29,7 @@ import type {
   Transaction,
   TransactionItem,
   TransactionPayment,
+  TransactionQueryOptions,
   UserRole,
 } from "@/lib/types";
 
@@ -1064,15 +1065,36 @@ export const localRepo = {
 
   async getTransactions(
     storeId: string,
-    role: UserRole
+    role: UserRole,
+    options?: TransactionQueryOptions
   ): Promise<Transaction[]> {
     await ensureLocalSeeded();
     const db = getLocalDB();
-    const rows = await db.transactions
+    let rows = await db.transactions
       .where("store_id")
       .equals(storeId)
       .toArray();
+
+    const fromMs = options?.fromIso ? new Date(options.fromIso).getTime() : null;
+    const toMs = options?.toIso ? new Date(options.toIso).getTime() : null;
+
+    if (fromMs !== null || toMs !== null) {
+      rows = rows.filter((tx) => {
+        if (options?.includeUnreconciled && tx.needs_reconciliation) {
+          return true;
+        }
+        const ts = new Date(tx.occurred_at).getTime();
+        if (fromMs !== null && ts < fromMs) return false;
+        if (toMs !== null && ts > toMs) return false;
+        return true;
+      });
+    }
+
     rows.sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
+
+    if (options?.limit && options.limit > 0) {
+      rows = rows.slice(0, options.limit);
+    }
 
     if (role === "owner") return rows;
     // Strip cost_price_snapshot for cashier

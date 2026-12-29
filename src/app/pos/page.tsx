@@ -156,7 +156,7 @@ export default function PosPage() {
       dataRepo.getCategories(activeStore.organization_id),
       dataRepo.getCustomers(activeStore.organization_id),
       localRepo.getHeldCarts(),
-      dataRepo.getTransactions(activeStore.id, session.role),
+      dataRepo.getTransactions(activeStore.id, session.role, { limit: 25 }),
     ]);
     setCatalog(items);
     setCategories(cats);

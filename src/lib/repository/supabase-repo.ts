@@ -26,6 +26,7 @@ import type {
   Transaction,
   TransactionItem,
   TransactionPayment,
+  TransactionQueryOptions,
   UserRole,
 } from "@/lib/types";
 import type { SaveProductInput } from "./local-repo";
@@ -270,11 +271,11 @@ export const supabaseRepo = {
       productId
     );
 
-    const { data: prodData, error: prodErr } = await supabase
-      .from("products")
-      .upsert({
-        id: productId,
+    const { data, error } = await supabase.rpc("save_product_with_variants", {
+      p_payload: {
+        store_id: storeId,
         organization_id: input.organization_id,
+        product_id: productId,
         category_id: input.category_id || null,
         name: input.name.trim(),
         brand: input.brand?.trim() || null,
@@ -282,70 +283,24 @@ export const supabaseRepo = {
         image_url: uploadedUrl,
         unit: input.unit.trim() || "pcs",
         is_active: input.is_active,
-      })
-      .select("*")
-      .single();
-    if (prodErr) throw prodErr;
-
-    for (const v of input.variants) {
-      const variantId = v.id ?? generateId();
-      const { error: varErr } = await supabase.from("product_variants").upsert({
-        id: variantId,
-        organization_id: input.organization_id,
-        product_id: productId,
-        sku: v.sku.trim().toUpperCase(),
-        barcode: v.barcode?.trim() || null,
-        variant_label: v.variant_label.trim() || "Standar",
-        attributes: v.attributes,
-        cost_price: Math.max(0, Number(v.cost_price) || 0),
-        sell_price: Math.max(0, Number(v.sell_price) || 0),
-        is_active: v.is_active,
-        is_track_stock: v.is_track_stock,
-      });
-      if (varErr) throw varErr;
-
-      const { data: existingInv } = await supabase
-        .from("inventory")
-        .select("id")
-        .eq("store_id", storeId)
-        .eq("variant_id", variantId)
-        .maybeSingle();
-
-      if (!existingInv) {
-        const initQty = Math.max(0, Number(v.initial_qty) || 0);
-        const { error: invErr } = await supabase.from("inventory").insert({
-          organization_id: input.organization_id,
-          store_id: storeId,
-          variant_id: variantId,
-          qty: initQty,
-          min_stock: Math.max(0, Number(v.min_stock) || 5),
-        });
-        if (invErr) throw invErr;
-
-        if (initQty > 0) {
-          await supabase.from("stock_movements").insert({
-            organization_id: input.organization_id,
-            store_id: storeId,
-            variant_id: variantId,
-            reason: "pembelian",
-            qty_delta: initQty,
-            qty_before: 0,
-            qty_after: initQty,
-            unit_cost: Math.max(0, Number(v.cost_price) || 0),
-            reference_no: "INIT",
-            note: "Stok awal produk baru",
-            actor_name: "Owner",
-          });
-        }
-      } else if (v.min_stock !== undefined) {
-        await supabase
-          .from("inventory")
-          .update({ min_stock: Math.max(0, Number(v.min_stock)) })
-          .eq("id", existingInv.id);
-      }
-    }
-
-    return prodData as Product;
+        variants: input.variants.map((v) => ({
+          id: v.id ?? null,
+          sku: v.sku.trim().toUpperCase(),
+          barcode: v.barcode?.trim() || null,
+          variant_label: v.variant_label.trim() || "Standar",
+          attributes: v.attributes,
+          cost_price: Math.max(0, Number(v.cost_price) || 0),
+          sell_price: Math.max(0, Number(v.sell_price) || 0),
+          is_active: v.is_active,
+          is_track_stock: v.is_track_stock,
+          initial_qty: Math.max(0, Number(v.initial_qty) || 0),
+          min_stock:
+            v.min_stock !== undefined ? Math.max(0, Number(v.min_stock)) : 5,
+        })),
+      },
+    });
+    if (error) throw error;
+    return data as Product;
   },
 
   async getStockMovements(
@@ -614,51 +569,92 @@ export const supabaseRepo = {
 
   async getTransactions(
     storeId: string,
-    role: UserRole
+    _role: UserRole,
+    options?: TransactionQueryOptions
   ): Promise<Transaction[]> {
     const supabase = requireClient();
     const itemCols =
-      role === "owner"
-        ? "id, transaction_id, product_id, variant_id, product_name_snapshot, variant_label_snapshot, attributes_snapshot, qty, unit_price_snapshot, discount_amount, line_total"
-        : "id, transaction_id, product_id, variant_id, product_name_snapshot, variant_label_snapshot, attributes_snapshot, qty, unit_price_snapshot, discount_amount, line_total";
+      "id, transaction_id, product_id, variant_id, product_name_snapshot, variant_label_snapshot, attributes_snapshot, qty, unit_price_snapshot, discount_amount, line_total";
+    const selectCols = `*, transaction_items(${itemCols}), transaction_payments(id, transaction_id, method, amount, status, reference_no)`;
 
-    const { data, error } = await supabase
-      .from("transactions")
-      .select(
-        `*, transaction_items(${itemCols}), transaction_payments(id, transaction_id, method, amount, status, reference_no)`
-      )
-      .eq("store_id", storeId)
-      .order("occurred_at", { ascending: false })
-      .limit(500);
-    if (error) throw error;
-
-    return (data ?? []).map((tx) => ({
-      ...tx,
-      subtotal: Number(tx.subtotal),
-      item_discount_total: Number(tx.item_discount_total),
-      order_discount_amount: Number(tx.order_discount_amount),
-      tax_amount: Number(tx.tax_amount),
-      rounding_amount: Number(tx.rounding_amount),
-      total: Number(tx.total),
-      total_paid: Number(tx.total_paid),
-      change_amount: Number(tx.change_amount),
-      sync_state: "synced" as const,
-      items: ((tx.transaction_items ?? []) as unknown as TransactionItem[]).map(
-        (it) => ({
+    const mapRows = (rows: Record<string, unknown>[]): Transaction[] =>
+      rows.map((tx) => ({
+        ...(tx as unknown as Transaction),
+        subtotal: Number(tx.subtotal),
+        item_discount_total: Number(tx.item_discount_total),
+        order_discount_amount: Number(tx.order_discount_amount),
+        tax_amount: Number(tx.tax_amount),
+        rounding_amount: Number(tx.rounding_amount),
+        total: Number(tx.total),
+        total_paid: Number(tx.total_paid),
+        change_amount: Number(tx.change_amount),
+        sync_state: "synced" as const,
+        items: ((tx.transaction_items ?? []) as TransactionItem[]).map((it) => ({
           ...it,
           qty: Number(it.qty),
           unit_price_snapshot: Number(it.unit_price_snapshot),
           discount_amount: Number(it.discount_amount),
           line_total: Number(it.line_total),
-        })
-      ),
-      payments: ((tx.transaction_payments ?? []) as TransactionPayment[]).map(
-        (p) => ({
-          ...p,
-          amount: Number(p.amount),
-        })
-      ),
-    })) as Transaction[];
+        })),
+        payments: ((tx.transaction_payments ?? []) as TransactionPayment[]).map(
+          (p) => ({
+            ...p,
+            amount: Number(p.amount),
+          })
+        ),
+      }));
+
+    const hasDateFilter = Boolean(options?.fromIso || options?.toIso);
+    const maxRows = options?.limit ?? (hasDateFilter ? 5000 : 500);
+    const PAGE = Math.min(1000, Math.max(1, maxRows));
+    const collected: Record<string, unknown>[] = [];
+
+    for (let offset = 0; offset < maxRows; offset += PAGE) {
+      const end = Math.min(offset + PAGE - 1, maxRows - 1);
+      let query = supabase
+        .from("transactions")
+        .select(selectCols)
+        .eq("store_id", storeId)
+        .order("occurred_at", { ascending: false })
+        .range(offset, end);
+
+      if (options?.fromIso) {
+        query = query.gte("occurred_at", options.fromIso);
+      }
+      if (options?.toIso) {
+        query = query.lte("occurred_at", options.toIso);
+      }
+
+      const { data, error } = await query;
+      if (error) throw error;
+      const chunk = (data ?? []) as unknown as Record<string, unknown>[];
+      collected.push(...chunk);
+      if (chunk.length < end - offset + 1) break;
+    }
+
+    const result = mapRows(collected);
+
+    if (options?.includeUnreconciled && hasDateFilter) {
+      const { data: reconData, error: reconErr } = await supabase
+        .from("transactions")
+        .select(selectCols)
+        .eq("store_id", storeId)
+        .eq("needs_reconciliation", true)
+        .order("occurred_at", { ascending: false })
+        .limit(200);
+      if (reconErr) throw reconErr;
+      const seen = new Set(result.map((t) => t.id));
+      for (const tx of mapRows(
+        (reconData ?? []) as unknown as Record<string, unknown>[]
+      )) {
+        if (!seen.has(tx.id)) {
+          result.push(tx);
+        }
+      }
+      result.sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
+    }
+
+    return result;
   },
 
   async getAuditLogs(storeId: string): Promise<AuditLog[]> {

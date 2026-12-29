@@ -338,4 +338,91 @@ describe("localRepo financial & inventory workflows", () => {
     expect(metrics.revenue).toBe(0);
     expect(metrics.estimated_profit).toBe(0);
   });
+
+  it("filters transactions by date range, limit, and preserves unreconciled conflicts", async () => {
+    const item = await createIsolatedProduct({
+      sku: "FILTER-001",
+      costPrice: 50000,
+      sellPrice: 100000,
+      initialQty: 1,
+    });
+
+    // Old unreconciled transaction (20 days ago, exceeds stock 1 -> needs_reconciliation = true)
+    const oldReconIso = new Date(Date.now() - 20 * 86400 * 1000).toISOString();
+    await localRepo.processSale({
+      client_tx_id: "tx-old-recon",
+      store_id: DEMO_STORE_ID,
+      order_discount_amount: 0,
+      cashier_name: "Kasir",
+      occurred_at: oldReconIso,
+      items: [
+        { variant_id: item.variant.id, qty: 2, unit_price: 100000, discount_amount: 0 },
+      ],
+      payments: [{ method: "cash", amount: 200000, status: "paid" }],
+    });
+
+    // Restock so next sales don't trigger reconciliation
+    await localRepo.recordStockIn({
+      storeId: DEMO_STORE_ID,
+      variantId: item.variant.id,
+      qty: 20,
+      unitCost: 50000,
+      actorName: "Owner",
+    });
+
+    // Old normal transaction (15 days ago)
+    const oldNormalIso = new Date(Date.now() - 15 * 86400 * 1000).toISOString();
+    await localRepo.processSale({
+      client_tx_id: "tx-old-normal",
+      store_id: DEMO_STORE_ID,
+      order_discount_amount: 0,
+      cashier_name: "Kasir",
+      occurred_at: oldNormalIso,
+      items: [
+        { variant_id: item.variant.id, qty: 1, unit_price: 100000, discount_amount: 0 },
+      ],
+      payments: [{ method: "cash", amount: 100000, status: "paid" }],
+    });
+
+    // Recent transaction (today)
+    const recentIso = new Date().toISOString();
+    await localRepo.processSale({
+      client_tx_id: "tx-recent",
+      store_id: DEMO_STORE_ID,
+      order_discount_amount: 0,
+      cashier_name: "Kasir",
+      occurred_at: recentIso,
+      items: [
+        { variant_id: item.variant.id, qty: 1, unit_price: 100000, discount_amount: 0 },
+      ],
+      payments: [{ method: "cash", amount: 100000, status: "paid" }],
+    });
+
+    const sevenDaysAgoIso = new Date(Date.now() - 7 * 86400 * 1000).toISOString();
+
+    // Strict date filter: only recent tx
+    const strictRecent = await localRepo.getTransactions(DEMO_STORE_ID, "owner", {
+      fromIso: sevenDaysAgoIso,
+    });
+    expect(strictRecent.map((t) => t.client_tx_id)).toEqual(["tx-recent"]);
+
+    // Date filter + includeUnreconciled: recent + old unreconciled, excluding old normal
+    const withRecon = await localRepo.getTransactions(DEMO_STORE_ID, "owner", {
+      fromIso: sevenDaysAgoIso,
+      includeUnreconciled: true,
+    });
+    expect(withRecon.map((t) => t.client_tx_id)).toEqual([
+      "tx-recent",
+      "tx-old-recon",
+    ]);
+
+    // Limit option returns newest N transactions
+    const limited = await localRepo.getTransactions(DEMO_STORE_ID, "owner", {
+      limit: 2,
+    });
+    expect(limited.map((t) => t.client_tx_id)).toEqual([
+      "tx-recent",
+      "tx-old-normal",
+    ]);
+  });
 });

@@ -1,7 +1,11 @@
 import { IS_SUPABASE_CONFIGURED } from "@/lib/supabase/config";
 import { localRepo, type SaveProductInput } from "./local-repo";
 import { supabaseRepo } from "./supabase-repo";
-import type { StockMovementReason, UserRole } from "@/lib/types";
+import type {
+  StockMovementReason,
+  TransactionQueryOptions,
+  UserRole,
+} from "@/lib/types";
 
 const shouldUseRemote = () => IS_SUPABASE_CONFIGURED;
 
@@ -190,12 +194,16 @@ export const dataRepo = {
     return localRepo.closeShift(params);
   },
 
-  async getTransactions(storeId: string, role: UserRole) {
+  async getTransactions(
+    storeId: string,
+    role: UserRole,
+    options?: TransactionQueryOptions
+  ) {
     if (shouldUseRemote()) {
       try {
-        const remote = await supabaseRepo.getTransactions(storeId, role);
+        const remote = await supabaseRepo.getTransactions(storeId, role, options);
         // Merge any unsynced local offline transactions on top
-        const localAll = await localRepo.getTransactions(storeId, role);
+        const localAll = await localRepo.getTransactions(storeId, role, options);
         const pendingLocal = localAll.filter((t) => t.sync_state === "pending");
         const remoteIds = new Set(remote.map((t) => t.client_tx_id));
         const uniquePending = pendingLocal.filter(
@@ -203,10 +211,10 @@ export const dataRepo = {
         );
         return [...uniquePending, ...remote];
       } catch {
-        return localRepo.getTransactions(storeId, role);
+        return localRepo.getTransactions(storeId, role, options);
       }
     }
-    return localRepo.getTransactions(storeId, role);
+    return localRepo.getTransactions(storeId, role, options);
   },
 
   async getAuditLogs(storeId: string) {
